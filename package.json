@@ -1,6 +1,6 @@
 {
   "name": "@featureflip/browser",
-  "version": "2.20.1",
+  "version": "2.20.2",
   "description": "Browser SDK for Featureflip - framework-agnostic feature flag client",
   "keywords": [
     "feature-flags",
@@ -46,13 +46,13 @@
     "access": "public"
   },
   "devDependencies": {
-    "@microsoft/api-extractor": "^7.60.1",
+    "@microsoft/api-extractor": "^7.61.0",
     "@typescript/typescript6": "^6.0.2",
-    "jsdom": "^31.0.1",
+    "jsdom": "^31.3.0",
     "typescript": "^7.0.2",
-    "vite": "^8.3.8",
+    "vite": "^8.4.3",
     "vite-plugin-dts": "^5.1.2",
-    "vitest": "^5.1.1"
+    "vitest": "^5.1.2"
   },
   "overrides": {
     "lodash": ">=4.17.25"
