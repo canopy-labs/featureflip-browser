@@ -89,6 +89,44 @@ export interface FlagValue {
   prerequisiteKey?: string;
 }
 
+/** The typed accessor a flag was read with. */
+export type FlagReadType = 'boolean' | 'string' | 'number' | 'json';
+
+/** One flag as {@link FeatureflipDevtools.flags} lists it. */
+export interface DevtoolsFlag {
+  key: string;
+  /** What the server sent. Undefined for a flag the page read but was not sent. */
+  server: FlagValue | undefined;
+  /** Set while the flag is overridden. The value may be `null`. */
+  override?: { value: unknown };
+  /** Whether the page has read this flag. */
+  read: boolean;
+  /** How the page last read it. Unset for reads made before `devtools()` was first called. */
+  readAs?: FlagReadType;
+}
+
+/**
+ * Local flag overrides, for developer tooling such as `@featureflip/toolbar`.
+ * Overrides affect only this page and are never sent to Featureflip: an
+ * overridden read reports no evaluation, and inspectors see it with the
+ * reason `'override'`.
+ */
+export interface FeatureflipDevtools {
+  /** Identifies this client in storage. Derived from the client key without revealing it. */
+  readonly id: string;
+  /** True once the client is closed; the methods below then do nothing. */
+  readonly closed: boolean;
+  /** Every flag sent to this client, plus any the page read that was not sent. */
+  flags(): DevtoolsFlag[];
+  /** Replace all overrides with these. `{}` clears them. */
+  setOverrides(overrides: Record<string, unknown>): void;
+  /**
+   * Call `listener` after flags, overrides or the set of read flags change, or
+   * the client closes. Returns a function that stops it.
+   */
+  subscribe(listener: () => void): () => void;
+}
+
 export interface FlagChanges {
   [flagKey: string]: { oldValue: unknown; newValue: unknown };
 }

@@ -51,6 +51,11 @@ export class ReadRecorder {
     this.windowStart = this.now();
   }
 
+  /** Flags read in the current window, by any user. */
+  flagKeys(): Set<string> {
+    return new Set([...this.seen.values()].flatMap((byFlag) => [...byFlag.keys()]));
+  }
+
   record(flagKey: string, variation: string | undefined, userId: string | undefined): void {
     const t = this.now();
     if (t - this.windowStart >= this.windowMs || t < this.windowStart) {

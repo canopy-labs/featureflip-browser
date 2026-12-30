@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.21.0 — 2026-12-29
+
+### Added
+
+- `client.devtools()`: list the flags this page received and override them locally, for developer tooling such as `@featureflip/toolbar`. Overridden reads report no evaluation, and inspectors see them with the reason `override`. (#4656)
+
 ## 2.20.2 — 2026-12-22
 
 ### Changed

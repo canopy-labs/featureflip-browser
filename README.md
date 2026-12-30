@@ -137,6 +137,10 @@ client.boolVariation('show-banner', false); // true
 client.stringVariation('button-color', 'red'); // 'blue'
 ```
 
+### Developer tools
+
+`client.devtools()` lists the flags this page received and overrides them locally. It is the hook [`@featureflip/toolbar`](https://www.npmjs.com/package/@featureflip/toolbar) uses; application code should not need it. An overridden read reports no evaluation, and inspectors see it with the reason `override`.
+
 ## License
 
 Apache-2.0

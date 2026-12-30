@@ -3,6 +3,7 @@ import type {
   EventType,
   EventHandler,
   EvaluationInspector,
+  FeatureflipDevtools,
   FlagSource,
   FlagValue,
   InitializeOptions,
@@ -167,6 +168,15 @@ export class FeatureflipClient {
   flagDetail(key: string): FlagValue | undefined {
     if (this.disposed) return undefined;
     return this.core.flagDetail(key);
+  }
+
+  /**
+   * Inspect this client's flags and override them in this page only. Meant for
+   * developer tooling such as `@featureflip/toolbar`, not for application code.
+   * Handles sharing a client key share the same overrides.
+   */
+  devtools(): FeatureflipDevtools {
+    return this.core.devtools(this.disposed);
   }
 
   async identify(context: Record<string, unknown>): Promise<void> {

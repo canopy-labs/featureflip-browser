@@ -4,7 +4,9 @@ import type {
   EventHandler,
   EvaluationEvent,
   EvaluationInspector,
+  FeatureflipDevtools,
   FlagChanges,
+  FlagReadType,
   FlagSource,
   FlagValue,
   InitializeOptions,
@@ -15,7 +17,8 @@ import { StreamingConnection } from '../streaming';
 import { ReadRecorder } from './read-recorder';
 import { EventProcessor } from './event-processor';
 import { createLocalStorageStore, withAnonymousUserId, type AnonymousKeyStore } from './anonymous-key';
-import { createLocalStorageFlagCache, type FlagCache } from './flag-cache';
+import { createLocalStorageFlagCache, hash53, type FlagCache } from './flag-cache';
+import { Devtools } from './devtools';
 import { buildIdentity } from '../identity';
 import { createLogger, redactError, toRedactedError } from './redact';
 
@@ -112,6 +115,9 @@ export class SharedFeatureflipCore {
   private events: EventProcessor | null = null;
   /** user_id the reads are attributed to; undefined = not yet resolved. Cleared whenever the context changes. */
   private readUserId: { value: string | undefined } | undefined;
+
+  /** Null until something asks for it, which is what keeps it free for everyone else. */
+  private tools: Devtools | null = null;
 
   constructor(
     config: FeatureflipClientConfig,
@@ -346,9 +352,8 @@ export class SharedFeatureflipCore {
       const changes = this.applyServerFlags(result.flags);
       // Without a bootstrap nobody has been served anything yet, so there is
       // nothing to announce a change from; 'ready' below covers it.
-      if (readyEarly && Object.keys(changes).length > 0) {
-        this.emitter.emit('change', changes);
-      }
+      if (readyEarly) this.emitServerChanges(changes);
+      else this.tools?.notify();
     } catch (err) {
       // Non-terminal: the initial evaluate failed (eval-api unreachable at cold
       // start). Fall through to start the stream, which reconnects forever and
@@ -388,37 +393,37 @@ export class SharedFeatureflipCore {
   }
 
   boolVariation(key: string, defaultValue: boolean): boolean {
-    const flag = this.flags.get(key);
+    const flag = this.resolve(key);
     const value =
       flag !== undefined && typeof flag.value === 'boolean' ? flag.value : defaultValue;
     this.notifyInspectors(key, flag, value);
-    this.recordRead(key, flag);
+    this.recordRead(key, flag, 'boolean');
     return value;
   }
 
   stringVariation(key: string, defaultValue: string): string {
-    const flag = this.flags.get(key);
+    const flag = this.resolve(key);
     const value =
       flag !== undefined && typeof flag.value === 'string' ? flag.value : defaultValue;
     this.notifyInspectors(key, flag, value);
-    this.recordRead(key, flag);
+    this.recordRead(key, flag, 'string');
     return value;
   }
 
   numberVariation(key: string, defaultValue: number): number {
-    const flag = this.flags.get(key);
+    const flag = this.resolve(key);
     const value =
       flag !== undefined && typeof flag.value === 'number' ? flag.value : defaultValue;
     this.notifyInspectors(key, flag, value);
-    this.recordRead(key, flag);
+    this.recordRead(key, flag, 'number');
     return value;
   }
 
   jsonVariation<T>(key: string, defaultValue: T): T {
-    const flag = this.flags.get(key);
+    const flag = this.resolve(key);
     const value = flag === undefined ? defaultValue : (flag.value as T);
     this.notifyInspectors(key, flag, value);
-    this.recordRead(key, flag);
+    this.recordRead(key, flag, 'json');
     return value;
   }
 
@@ -472,8 +477,14 @@ export class SharedFeatureflipCore {
    * X-Featureflip-Reports-Evaluations header), so a flag whose code was
    * removed stops looking evaluated and can be archived.
    */
-  private recordRead(flagKey: string, flag: FlagValue | undefined): void {
-    if (this.reads === null || this.closed) return;
+  private recordRead(flagKey: string, flag: FlagValue | undefined, readAs?: FlagReadType): void {
+    if (this.closed) return;
+    if (this.tools !== null) {
+      this.tools.noteRead(flagKey, readAs);
+      // Not a real evaluation: reporting it would pollute the flag's analytics.
+      if (this.tools.override(flagKey) !== undefined) return;
+    }
+    if (this.reads === null) return;
     this.reads.record(flagKey, flag?.variation || undefined, this.userIdForReads());
   }
 
@@ -490,9 +501,39 @@ export class SharedFeatureflipCore {
   }
 
   flagDetail(key: string): FlagValue | undefined {
-    const flag = this.flags.get(key);
+    const flag = this.resolve(key);
     this.recordRead(key, flag);
     return flag;
+  }
+
+  /** The flag to serve: a local override if there is one, else what the server sent. */
+  private resolve(key: string): FlagValue | undefined {
+    return this.tools?.override(key) ?? this.flags.get(key);
+  }
+
+  /** `closedHandle`: the caller's handle is closed, though this core may outlive it. */
+  devtools(closedHandle = false): FeatureflipDevtools {
+    const id = hash53(this.config.clientKey);
+    if (closedHandle || this.closed) return Devtools.inert(id);
+    this.tools ??= new Devtools({
+      id,
+      snapshot: this.flags,
+      priorReads: this.reads?.flagKeys() ?? [],
+      emitChange: (changes) => this.emitter.emit('change', changes),
+    });
+    return this.tools;
+  }
+
+  /**
+   * Announce a server update. An overridden flag still serves its override, so
+   * it has not changed for the page; clearing the override reports the difference.
+   */
+  private emitServerChanges(changes: FlagChanges): void {
+    this.tools?.notify();
+    const visible = this.tools === null
+      ? changes
+      : Object.fromEntries(Object.entries(changes).filter(([key]) => !this.tools?.override(key)));
+    if (Object.keys(visible).length > 0) this.emitter.emit('change', visible);
   }
 
   identify(context: Record<string, unknown>): Promise<void> {
@@ -558,9 +599,7 @@ export class SharedFeatureflipCore {
 
     const changes = this.applyServerFlags(result.flags);
 
-    if (Object.keys(changes).length > 0) {
-      this.emitter.emit('change', changes);
-    }
+    this.emitServerChanges(changes);
 
     if (this.config.streaming) {
       this.openStream();
@@ -597,6 +636,7 @@ export class SharedFeatureflipCore {
     this.events?.stop();
     this.events = null;
     this.reads = null;
+    this.tools?.close();
   }
 
   /**
@@ -686,9 +726,7 @@ export class SharedFeatureflipCore {
     // through to the merge below.
     if (isSnapshot) {
       const changes = this.applyServerFlags(flags);
-      if (Object.keys(changes).length > 0) {
-        this.emitter.emit('change', changes);
-      }
+      this.emitServerChanges(changes);
       return;
     }
 
@@ -714,9 +752,7 @@ export class SharedFeatureflipCore {
     this.source = 'server';
     this.persist();
 
-    if (Object.keys(changes).length > 0) {
-      this.emitter.emit('change', changes);
-    }
+    this.emitServerChanges(changes);
   }
 }
 

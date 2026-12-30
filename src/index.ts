@@ -10,4 +10,7 @@ export type {
   FlagSource,
   ReadyEvent,
   InitializeOptions,
+  FeatureflipDevtools,
+  DevtoolsFlag,
+  FlagReadType,
 } from './types';

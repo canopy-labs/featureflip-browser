@@ -53,7 +53,7 @@ function canonicalJson(value: unknown): string | null {
  * localStorage. Not a security boundary; only five entries ever exist, so a
  * collision is not a practical concern.
  */
-function hash53(s: string): string {
+export function hash53(s: string): string {
   let h1 = 0xdeadbeef;
   let h2 = 0x41c6ce57;
   for (let i = 0; i < s.length; i++) {
